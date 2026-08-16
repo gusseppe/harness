@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export DOCKER_CONFIG=/tmp/empty
+
+usage() {
+    cat <<'HELP'
+Usage: offboard-hermes-instance --name <name> [options]
+
+Required:
+  --name NAME         Instance name to remove (e.g. "hugo")
+
+Options:
+  --keep-data         Keep the data directory (default: delete)
+  --force             Skip confirmation prompt
+  --dry-run           Show what would be done
+  --help              This message
+HELP
+    exit 0
+}
+
+NAME=""; KEEP_DATA=false; FORCE=false; DRY_RUN=false
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --name)      NAME="$2";      shift 2 ;;
+        --keep-data) KEEP_DATA=true; shift ;;
+        --force)     FORCE=true;     shift ;;
+        --dry-run)   DRY_RUN=true;   shift ;;
+        --help)      usage ;;
+        *) echo "Unknown: $1"; usage ;;
+    esac
+done
+
+[[ -z "$NAME" ]] && { echo "ERROR: --name required"; exit 1; }
+[[ "$NAME" =~ ^[a-z0-9-]+$ ]] || { echo "ERROR: name must be lowercase alphanumeric"; exit 1; }
+[[ "$NAME" == "hermes" || "$NAME" == "main" ]] && { echo "ERROR: cannot remove the main instance"; exit 1; }
+
+INSTANCE_DIR="/DATA/AppData/hermes-${NAME}"
+CONTAINER_NAME="hermes-webui-${NAME}"
+
+if [[ ! -d "$INSTANCE_DIR" ]]; then
+    echo "ERROR: Instance directory not found: $INSTANCE_DIR"
+    echo "Available instances:"
+    ls -d /DATA/AppData/hermes-* 2>/dev/null | while read d; do
+        bn=$(basename "$d"); echo "  ${bn#hermes-}"
+    done
+    exit 1
+fi
+
+if $DRY_RUN; then
+    echo "DRY RUN for: $NAME"
+    $KEEP_DATA && echo "  Data will be preserved" || echo "  Data will be deleted"
+    exit 0
+fi
+
+if ! $FORCE; then
+    echo "WARNING: This will permanently delete '$NAME' and all its data."
+    read -p "Type 'yes' to confirm: " CONFIRM
+    [[ "$CONFIRM" != "yes" ]] && { echo "Aborted."; exit 0; }
+fi
+
+echo "Removing instance: $NAME"
+echo "  [1/3] Stopping container..."
+if docker ps -a --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
+    cd "$INSTANCE_DIR" && docker compose down 2>/dev/null || docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
+    echo "       Done"
+else
+    echo "       Not found (already removed)"
+fi
+echo "  [2/3] Cleaning network..."
+docker network rm "hermes-${NAME}_default" 2>/dev/null && echo "       Done" || echo "       Not found"
+echo "  [3/3] Removing data..."
+if $KEEP_DATA; then
+    echo "       Preserved: $INSTANCE_DIR"
+else
+    rm -rf "$INSTANCE_DIR"
+    echo "       Deleted: $INSTANCE_DIR"
+fi
+echo ""
+echo "=========================================="
+echo "  $NAME removed"
+echo "=========================================="

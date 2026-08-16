@@ -1,0 +1,28 @@
+# Secrets — never commit real values to this repo (it is PUBLIC).
+# Only templates/placeholders are allowed.
+
+# Real onboarding input files (contain API keys + WebUI passwords)
+input.conf
+**/input.conf
+!**/templates/input.conf
+
+# Environment / credential files
+.env
+*.env
+.env.*
+!.env.example
+credentials.yaml
+.credentials.yaml
+auth.json
+
+# Key material
+*.pem
+*.key
+*.p12
+*.pfx
+
+# OS / editor noise
+.DS_Store
+*.swp
+.idea/
+.vscode/
